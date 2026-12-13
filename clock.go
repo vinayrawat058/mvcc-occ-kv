@@ -2,7 +2,10 @@
 // snapshot reads and OCC (validate at commit) for serializable transactions.
 package mvcc
 
-import "sync"
+import (
+	"sync"
+	"time"
+)
 
 // Timestamp is a hybrid logical clock reading: physical wall time plus a
 // logical counter that orders events within the same wall-clock tick.
@@ -27,11 +30,22 @@ type HLC struct {
 
 // Now returns a timestamp greater than any previously returned or observed.
 func (c *HLC) Now() Timestamp {
-	panic("TODO")
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if wall := time.Now().UnixNano(); wall > c.last.Wall {
+		c.last = Timestamp{Wall: wall}
+	} else {
+		c.last.Logical++
+	}
+	return c.last
 }
 
 // Update merges a timestamp received from another node, so later Now()
 // calls are ordered after it.
 func (c *HLC) Update(remote Timestamp) {
-	panic("TODO")
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.last.Less(remote) {
+		c.last = remote
+	}
 }
