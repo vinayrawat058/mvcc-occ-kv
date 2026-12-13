@@ -62,17 +62,44 @@ func (s *Storage) put(key string, value []byte, ts Timestamp) {
 // ValidateRead reports whether key is unchanged since startTS: no version
 // newer than startTS and no intent from a transaction other than txnID.
 func (s *Storage) ValidateRead(key string, startTS Timestamp, txnID uint64) bool {
-	panic("TODO")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.changedSince(key, startTS, txnID)
 }
 
 // WriteIntent is a compare-and-swap: it places an intent for txnID only if
 // the key has no other intent and no version newer than startTS.
 func (s *Storage) WriteIntent(key string, txnID uint64, startTS Timestamp, value []byte) bool {
-	panic("TODO")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.changedSince(key, startTS, txnID) {
+		return false
+	}
+	s.writeIntents[key] = Intent{TxnID: txnID, Value: value}
+	return true
 }
 
 // ResolveIntent removes txnID's intent on key. If commit is true, the
 // intent's value becomes a new version at commitTS.
 func (s *Storage) ResolveIntent(key string, txnID uint64, commitTS Timestamp, commit bool) {
-	panic("TODO")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	in, ok := s.writeIntents[key]
+	if !ok || in.TxnID != txnID {
+		return
+	}
+	delete(s.writeIntents, key)
+	if commit {
+		s.put(key, in.Value, commitTS)
+	}
+}
+
+// changedSince reports whether another txn holds an intent on key or a
+// version newer than ts exists. The caller must hold s.mu.
+func (s *Storage) changedSince(key string, ts Timestamp, txnID uint64) bool {
+	if in, ok := s.writeIntents[key]; ok && in.TxnID != txnID {
+		return true
+	}
+	vs := s.versions[key]
+	return len(vs) > 0 && ts.Less(vs[len(vs)-1].TS)
 }
